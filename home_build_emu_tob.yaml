@@ -1,0 +1,73 @@
+# Home build of MacroQuest for the TOB emulator client (eqgame.exe built Sep 11 2025 11:54:10).
+# Goes into a FORK of github.com/macroquest/macroquest as .github/workflows/home_build_emu_tob.yaml
+# Same steps as the project's own .github/workflows/ci_shared.yaml (client_target emu-tob), minus the
+# "only in macroquest/macroquest" guard, plus an upload of the result as a downloadable artifact.
+# Started by hand: Actions tab -> "Home build - Emu TOB" -> Run workflow.
+name: Home build - Emu TOB
+
+on:
+  workflow_dispatch:
+
+env:
+  platform: x64
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Sync submodule URLs
+        run: git submodule sync --recursive
+
+      - name: Checkout submodules excluding eqlib
+        run: git -c submodule."src/eqlib".update=none submodule update --init --recursive --depth=1
+
+      - name: Checkout emu-tob eqlib
+        run: |
+          git submodule update --init --remote "src\eqlib"
+          git -C src/eqlib checkout emu-tob
+          git -C src/eqlib log -1 --format="eqlib commit: %h %ad %s" --date=short
+          git log -1 --format="macroquest commit: %h %ad %s" --date=short
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v3
+        with:
+          msbuild-architecture: x64
+
+      - name: Restore vcpkg Cache
+        id: cache-vcpkg
+        uses: actions/cache/restore@v5
+        with:
+          path: |
+            contrib/vcpkg/installed
+            contrib/vcpkg/vcpkg.exe
+            contrib/vcpkg/vcpkg_mq_last_bootstrap*.txt
+          key: ${{ runner.os }}-vcpkg-${{ env.platform }}-
+          restore-keys: |
+            ${{ runner.os }}-vcpkg-${{ env.platform }}-
+            ${{ runner.os }}-vcpkg-
+
+      - name: Build x64 Release
+        run: msbuild src/MacroQuest.sln /NoLogo /Verbosity:minimal /p:Configuration=Release /p:Platform=${{ env.platform }}
+
+      - name: Save vcpkg Cache
+        uses: actions/cache/save@v5
+        with:
+          path: |
+            contrib/vcpkg/installed
+            contrib/vcpkg/vcpkg.exe
+            contrib/vcpkg/vcpkg_mq_last_bootstrap*.txt
+          key: ${{ runner.os }}-vcpkg-${{ env.platform }}-${{ hashFiles('contrib/vcpkg/installed/vcpkg/status') }}
+
+      - name: Upload build
+        uses: actions/upload-artifact@v7
+        with:
+          name: MacroQuest-emu-tob
+          path: |
+            build/bin/Release
+            !build/bin/Release/**/*.pdb
+            !build/bin/Release/**/*.lib
+            !build/bin/Release/**/*.exp
+          if-no-files-found: error
