@@ -1,12 +1,20 @@
 # Home build of MacroQuest for the TOB emulator client (eqgame.exe built Sep 11 2025 11:54:10).
 # Goes into a FORK of github.com/macroquest/macroquest as .github/workflows/home_build_emu_tob.yaml
-# Same steps as the project's own .github/workflows/ci_shared.yaml (client_target emu-tob), minus the
-# "only in macroquest/macroquest" guard, plus an upload of the result as a downloadable artifact.
 # Started by hand: Actions tab -> "Home build - Emu TOB" -> Run workflow.
+#
+# Version 2 (2026-12-14). Version 1 built the fork's master against the offsets branch emu-tob and
+# failed: today's master uses things the emu-tob offsets (last updated June 2026) do not have.
+# This version builds the MacroQuest project's own "emu-tob" branch instead, with the exact
+# offsets commit that branch pins: the pairing the project itself released as emu-tob 3.1.6.7.
 name: Home build - Emu TOB
 
 on:
   workflow_dispatch:
+    inputs:
+      mq_ref:
+        description: "Branch, tag or commit of macroquest/macroquest to build"
+        required: true
+        default: emu-tob
 
 env:
   platform: x64
@@ -15,8 +23,11 @@ jobs:
   build:
     runs-on: windows-latest
     steps:
-      - name: Checkout code
+      - name: Checkout MacroQuest (${{ inputs.mq_ref }})
         uses: actions/checkout@v6
+        with:
+          repository: macroquest/macroquest
+          ref: ${{ inputs.mq_ref }}
 
       - name: Sync submodule URLs
         run: git submodule sync --recursive
@@ -24,12 +35,12 @@ jobs:
       - name: Checkout submodules excluding eqlib
         run: git -c submodule."src/eqlib".update=none submodule update --init --recursive --depth=1
 
-      - name: Checkout emu-tob eqlib
+      - name: Checkout the pinned eqlib
         run: |
-          git submodule update --init --remote "src\eqlib"
-          git -C src/eqlib checkout emu-tob
+          git submodule update --init "src\eqlib"
           git -C src/eqlib log -1 --format="eqlib commit: %h %ad %s" --date=short
           git log -1 --format="macroquest commit: %h %ad %s" --date=short
+          Select-String -Path src/eqlib/include/eqlib/offsets/eqgame.h -Pattern "__ExpectedVersion"
 
       - name: Setup MSBuild
         uses: microsoft/setup-msbuild@v3
@@ -53,6 +64,7 @@ jobs:
         run: msbuild src/MacroQuest.sln /NoLogo /Verbosity:minimal /p:Configuration=Release /p:Platform=${{ env.platform }}
 
       - name: Save vcpkg Cache
+        if: always()
         uses: actions/cache/save@v5
         with:
           path: |
